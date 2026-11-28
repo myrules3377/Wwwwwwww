@@ -1,24 +1,22 @@
-name: NOVA Personal AI - Android APK
+
+name: Build NOVA APK
 
 on:
   push:
     branches:
       - main
-      - master
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: nova-android-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   build:
-    name: Build NOVA APK
+    name: Build NOVA Android APK
     runs-on: ubuntu-latest
-    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
@@ -28,41 +26,46 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: '17'
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK packages
-        run: |
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
-
-      - name: Set up Gradle 8.9
-        uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.9"
-          validate-wrappers: false
+          packages: |
+            platform-tools
 
-      - name: Generate Gradle Wrapper
-        run: gradle wrapper --gradle-version 8.9 --distribution-type bin
-
-      - name: Make Gradle Wrapper executable
-        run: chmod +x ./gradlew
-
-      - name: Verify project files
+      - name: Locate Android project
+        shell: bash
         run: |
-          test -f settings.gradle.kts
-          test -f build.gradle.kts
-          test -f app/build.gradle.kts
-          test -f app/src/main/AndroidManifest.xml
+          GRADLEW=$(find . -type f -name gradlew \
+            -not -path '*/.gradle/*' | head -n 1)
+
+          if [ -z "$GRADLEW" ]; then
+            echo "::error::Gradle wrapper not found. Android Gradle project is missing."
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$GRADLEW")
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+          chmod +x "$GRADLEW"
+
+          echo "Android project found: $PROJECT_DIR"
 
       - name: Build Debug APK
-        run: ./gradlew --no-daemon --stacktrace assembleDebug
+        shell: bash
+        run: |
+          "$PROJECT_DIR/gradlew" \
+            -p "$PROJECT_DIR" \
+            --no-daemon \
+            assembleDebug
 
       - name: Upload NOVA APK
         uses: actions/upload-artifact@v4
         with:
-          name: Nova-APK
-          path: app/build/outputs/apk/debug/*.apk
+          name: NOVA-Personal-AI-APK
+          path: '**/build/outputs/apk/debug/*.apk'
           if-no-files-found: error
           retention-days: 14
+          
